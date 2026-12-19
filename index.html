@@ -381,7 +381,6 @@ body {
     background: radial-gradient(ellipse at center, transparent 60%, rgba(11, 13, 16, 0.25) 100%);
   }
 
-  /* Top title stays fixed on mobile */
   .stage-intro-left {
     top: 4.5rem;
     left: 1.25rem;
@@ -394,7 +393,6 @@ body {
   .stage-intro-left h1 {
     font-size: clamp(1.65rem, 6.2vw, 2.2rem);
   }
-  /* Bottom text changes smoothly as you scroll (replaces rapid flashes with clean calm steps) */
   .stage-intro-right,
   .stage-left,
   .stage-right,
@@ -420,7 +418,6 @@ body {
   .stage p {
     font-size: 0.8rem;
   }
-  /* Hide intermediate rapid stages on mobile; show intro -> PCB/Engine -> Final smoothly */
   .stage-left,
   .stage-right {
     display: none !important;
@@ -462,7 +459,6 @@ body {
     <div class="canvas-vignette"></div>
 
     <div class="overlay-layer">
-      <!-- Stage 0: Stays clean on mobile, splits Left & Right on desktop -->
       <div class="stage stage-intro-left active" data-start="0.00" data-end="0.18">
         <span class="eyebrow">Custom Build</span>
         <h1>Precision in<br>Every Layer</h1>
@@ -474,17 +470,16 @@ body {
         <p>Full-stack systems and interactive interfaces engineered for speed.</p>
       </div>
 
-      <!-- Desktop Only Mid-Scroll Callouts (hidden on mobile so text doesn't flash fast) -->
       <div class="stage stage-left" data-start="0.22" data-end="0.44">
         <div class="stage-num">01 / Interface</div>
-        <h2>Keycap &amp; UI Layer</h2>
+        <h2>Keycap & UI Layer</h2>
         <div class="spec-line"></div>
         <p>Minimalist, high-contrast layouts crafted with tactile feedback and crisp responsiveness.</p>
       </div>
 
       <div class="stage stage-right" data-start="0.46" data-end="0.68">
         <div class="stage-num">02 / Switches</div>
-        <h2>Logic &amp; Motion</h2>
+        <h2>Logic & Motion</h2>
         <div class="spec-line"></div>
         <p>Smooth state transitions, clean JavaScript architecture, and hardware-accelerated motion.</p>
       </div>
@@ -506,7 +501,6 @@ body {
   </div>
 </main>
 
-<!-- Bottom Left Progress -->
 <div class="scroll-meta">
   <span class="scroll-hint" id="scroll-label">Scroll to Disassemble</span>
   <div class="progress-track">
@@ -514,7 +508,6 @@ body {
   </div>
 </div>
 
-<!-- Bottom Right Transparent Border-Only Chevron Button -->
 <button class="scroll-toggle-btn" id="scrollToggleBtn" aria-label="Scroll down to end">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
     <polyline points="6 9 12 15 18 9"></polyline>
@@ -526,7 +519,7 @@ body {
   const START_FRAME = 5;
   const END_FRAME = 30;
   const FRAME_COUNT = END_FRAME - START_FRAME + 1;
-  const FRAME_DIR = './assets/';
+  const FRAME_DIR = './assets_webp/';
 
   const canvas = document.getElementById('sequence-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -538,6 +531,7 @@ body {
 
   const images = new Array(FRAME_COUNT);
   let lastDrawnIndex = -1;
+  let lastValidImg = null;
   let drawRect = { x: 0, y: 0, w: 0, h: 0 };
   let bgRect = { x: 0, y: 0, w: 0, h: 0 };
   let currentFrame = 0;
@@ -547,7 +541,7 @@ body {
 
   function getFramePath(i) {
     const fileNum = START_FRAME + i;
-    return `${FRAME_DIR}frame_${String(fileNum).padStart(3, '0')}.png`;
+    return `${FRAME_DIR}frame_${String(fileNum).padStart(3, '0')}.webp`;
   }
 
   function updateDrawRects(img) {
@@ -558,7 +552,6 @@ body {
     const viewRatio = vw / vh;
     const isMobilePortrait = vw <= 900 && viewRatio < 1;
 
-    // 1. Background cover rect (fills entire portrait screen behind the main keyboard with the same blurred frame)
     if (viewRatio > imgRatio) {
       bgRect.w = vw;
       bgRect.h = Math.ceil(vw / imgRatio);
@@ -569,7 +562,6 @@ body {
     bgRect.x = Math.round((vw - bgRect.w) * 0.5);
     bgRect.y = Math.round((vh - bgRect.h) * 0.5);
 
-    // 2. Main foreground keyboard rect (zoomed slightly bigger on mobile, sides can crop slightly)
     const zoom = isMobilePortrait ? 1.50 : 1;
     if (viewRatio > imgRatio) {
       drawRect.h = Math.round(vh * zoom);
@@ -587,8 +579,8 @@ body {
     canvas.width = Math.round(window.innerWidth * dpr);
     canvas.height = Math.round(window.innerHeight * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (images[0] && images[0].complete) {
-      updateDrawRects(images[0]);
+    if (lastValidImg) {
+      updateDrawRects(lastValidImg);
     }
     lastDrawnIndex = -1;
     drawFrame(Math.round(currentFrame));
@@ -596,12 +588,14 @@ body {
 
   function drawFrame(index) {
     const idx = Math.max(0, Math.min(FRAME_COUNT - 1, index));
-    if (idx === lastDrawnIndex) return;
+    const candidate = images[idx];
 
-    const img = images[idx];
-    if (!img || !img.complete || img.naturalWidth === 0) return;
+    // If requested frame isn't ready yet, keep showing the last loaded frame (prevents black screen flash on mobile)
+    let imgToDraw = candidate && candidate.complete && candidate.naturalWidth > 0 ? candidate : lastValidImg;
+    if (!imgToDraw) return;
+    if (imgToDraw === candidate && idx === lastDrawnIndex) return;
 
-    if (drawRect.w === 0) updateDrawRects(img);
+    if (drawRect.w === 0) updateDrawRects(imgToDraw);
 
     const vw = window.innerWidth;
     const vh = window.innerHeight;
@@ -611,16 +605,18 @@ body {
     ctx.fillRect(0, 0, vw, vh);
 
     if (isMobilePortrait) {
-      // Layer 1: Same frame stretched to full height behind (slightly blurred & dimmed so only soft matching bg shows)
       ctx.save();
       ctx.filter = 'blur(4px) brightness(0.95)';
-      ctx.drawImage(img, bgRect.x, bgRect.y, bgRect.w, bgRect.h);
+      ctx.drawImage(imgToDraw, bgRect.x, bgRect.y, bgRect.w, bgRect.h);
       ctx.restore();
     }
 
-    // Layer 2: Crisp bigger foreground keyboard directly on top
-    ctx.drawImage(img, drawRect.x, drawRect.y, drawRect.w, drawRect.h);
-    lastDrawnIndex = idx;
+    ctx.drawImage(imgToDraw, drawRect.x, drawRect.y, drawRect.w, drawRect.h);
+
+    if (imgToDraw === candidate) {
+      lastDrawnIndex = idx;
+      lastValidImg = candidate;
+    }
   }
 
   function preloadImages() {
@@ -629,9 +625,12 @@ body {
       img.decoding = 'async';
       img.src = getFramePath(i);
       img.onload = () => {
-        if (i === 0) {
+        if (!lastValidImg) {
+          lastValidImg = img;
           updateDrawRects(img);
           drawFrame(0);
+        } else if (i === Math.round(currentFrame)) {
+          drawFrame(i);
         }
       };
       images[i] = img;
